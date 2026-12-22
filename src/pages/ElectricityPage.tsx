@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Calculator, FileText, PenLine, Pencil, Trash2, Zap } from 'lucide-react';
 import { toast } from 'sonner';
@@ -11,7 +11,10 @@ import { FileDropzone } from '@/components/FileDropzone';
 import { EmptyState } from '@/components/EmptyState';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ElectricityBillForm } from '@/components/ElectricityBillForm';
+import { ShareSplit } from '@/components/ShareSplit';
 import { useData, useDb } from '@/state/DataContext';
+import { useNames } from '@/hooks/useNames';
+import { buildAllSummaries } from '@/lib/calc/summary';
 import { emptyElectricityLines, extractPdfText, parseElectricityBill } from '@/lib/parsers';
 import { currentMonth, formatDate, formatEuro, formatKwh, formatMonth } from '@/lib/format';
 import { openBlob, uid } from '@/lib/utils';
@@ -40,6 +43,8 @@ export function ElectricityPage({ navigate }: { navigate: (r: Route, p?: string)
   const [deleting, setDeleting] = useState<ElectricityBill | null>(null);
 
   const bills = [...db.electricityBills].sort((a, b) => b.month.localeCompare(a.month));
+  const names = useNames();
+  const summaries = useMemo(() => new Map(buildAllSummaries(db).map((s) => [s.month, s])), [db]);
 
   async function handleFile(file: File) {
     if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
@@ -64,7 +69,8 @@ export function ElectricityPage({ navigate }: { navigate: (r: Route, p?: string)
         vatRate: r.vatRate ?? 10,
         vatAmount: r.vatAmount ?? 0,
         lines: r.lines,
-        autoExtracted: extracted,
+        ...(r.offerValidUntil ? { offerValidUntil: r.offerValidUntil } : {}),
+        autoExtracted: r.offerValidUntil ? [...extracted, 'offerValidUntil'] : extracted,
       });
       if (r.ok) toast.success('Dati estratti dal PDF', { description: 'Verifica i valori evidenziati prima di salvare.' });
       else toast.warning('Non sono riuscito a leggere i dati', { description: 'Compila il modulo manualmente.' });
@@ -170,6 +176,24 @@ export function ElectricityPage({ navigate }: { navigate: (r: Route, p?: string)
                       <p className="text-xl font-semibold tabular">{formatEuro(b.totalAmount)}</p>
                       <p className="text-sm text-muted-foreground tabular">{formatKwh(b.totalKwh)}</p>
                     </div>
+                    {(() => {
+                      const s = summaries.get(b.month);
+                      if (!s) return null;
+                      return (
+                        <>
+                          <ShareSplit
+                            className="mt-3"
+                            names={names}
+                            tenant={s.electricity?.tenantTotal ?? null}
+                            owner={s.electricity?.ownerTotal ?? null}
+                            note={s.tenantPresent ? undefined : `${names.tenant} non abitava qui: tutto a ${names.owner}.`}
+                          />
+                          {s.tenantPresent && s.tenantKwh === null && (
+                            <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">Manca la lettura del contascatti: quota provvisoria.</p>
+                          )}
+                        </>
+                      );
+                    })()}
                     <div className="mt-3 flex flex-wrap gap-1 border-t pt-3">
                       <Button variant="ghost" size="sm" onClick={() => navigate('riepilogo', b.month)}>
                         <Calculator /> Calcolo

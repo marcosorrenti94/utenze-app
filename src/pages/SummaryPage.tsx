@@ -24,7 +24,8 @@ type Filter = 'all' | 'due' | 'paid';
 export function SummaryPage({ focusMonth }: { focusMonth: string | null }) {
   const names = useNames();
   const db = useDb();
-  const summaries = useMemo(() => buildAllSummaries(db), [db]);
+  // Solo i mesi in cui chi paga la quota abitava lì: negli altri non c'è niente da incassare
+  const summaries = useMemo(() => buildAllSummaries(db).filter((s) => s.tenantPresent), [db]);
   const [filter, setFilter] = useState<Filter>('all');
   const list = summaries.filter((s) => (filter === 'all' ? true : filter === 'paid' ? s.payment.paid : !s.payment.paid));
 

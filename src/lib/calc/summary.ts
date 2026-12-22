@@ -1,11 +1,22 @@
-import type { CalcSettings, Database, ElectricityBill, GasBill, MonthSnapshot, Payment, Reading } from '@/types';
+import type { AllocationSettings, CalcSettings, Database, ElectricityBill, GasBill, MonthSnapshot, Payment, Reading } from '@/types';
+import { electricityBillChecks, gasBillChecks, isTenantMonth } from './checks';
+import { CATEGORIES, COMPONENTS } from './defaults';
 import { computeElectricity, type CalcWarning, type ElectricityResult } from './electricity';
 import { computeGas, type GasResult } from './gas';
 import { monthsCoveredByReading, readingForMonth, tenantKwhForMonth } from './readings';
 import { round2 } from './round';
 
+/** Nessuna voce a carico di chi paga la quota: per i mesi in cui non abitava lì. */
+export function allExcluded(): AllocationSettings {
+  return Object.fromEntries(
+    CATEGORIES.map((c) => [c, Object.fromEntries(COMPONENTS.map((k) => [k, { method: 'excluded', tenantPercent: 0 }]))]),
+  ) as AllocationSettings;
+}
+
 export interface MonthSummary {
   month: string;
+  /** false se nel mese chi paga la quota non abitava lì (prima dell'arrivo o dopo l'uscita): tutto a carico del proprietario */
+  tenantPresent: boolean;
   reading: Reading | null;
   tenantKwh: number | null;
   electricityBill: ElectricityBill | null;
@@ -96,6 +107,29 @@ export function buildMonthSummary(db: Database, month: string): MonthSummary {
   const electricityBill = db.electricityBills.find((b) => b.month === month) ?? null;
   const gasBill = db.gasBills.find((b) => b.month === month) ?? null;
   const warnings: CalcWarning[] = [];
+  const tenantPresent = isTenantMonth(db.settings, month);
+
+  if (!tenantPresent) {
+    // Mese fuori dal periodo in cui chi paga la quota abitava lì: tutto a carico del proprietario
+    const electricity = electricityBill
+      ? computeElectricity({ bill: electricityBill, tenantKwh: 0, allocation: allExcluded(), vatMode: settings.vatMode, tenantName: db.settings.tenantName })
+      : null;
+    const gas = gasBill ? computeGas(gasBill, 0) : null;
+    return {
+      month,
+      tenantPresent,
+      reading,
+      tenantKwh: null,
+      electricityBill,
+      gasBill,
+      electricity,
+      gas,
+      tenantTotal: 0,
+      ownerTotal: round2((electricity?.ownerTotal ?? 0) + (gas?.ownerTotal ?? 0)),
+      payment: db.payments[month] ?? { paid: false },
+      warnings: [{ level: 'info', code: 'tenant-absent', message: `${db.settings.tenantName} non abitava qui in questo mese: nessuna quota a suo carico.` }],
+    };
+  }
 
   let electricity: ElectricityResult | null = null;
   if (electricityBill) {
@@ -124,6 +158,7 @@ export function buildMonthSummary(db: Database, month: string): MonthSummary {
     }
     const period = checkPeriod(reading, electricityBill);
     if (period) warnings.push(period);
+    warnings.push(...electricityBillChecks(db, electricityBill));
   } else {
     warnings.push({ level: 'info', code: 'missing-elec-bill', message: 'Bolletta luce non ancora inserita.' });
   }
@@ -131,6 +166,7 @@ export function buildMonthSummary(db: Database, month: string): MonthSummary {
   let gas: GasResult | null = null;
   if (gasBill) {
     gas = computeGas(gasBill, settings.gasTenantPercent);
+    warnings.push(...gasBillChecks(db, gasBill));
   } else {
     warnings.push({ level: 'info', code: 'missing-gas-bill', message: 'Bolletta gas non ancora inserita.' });
   }
@@ -140,6 +176,7 @@ export function buildMonthSummary(db: Database, month: string): MonthSummary {
 
   return {
     month,
+    tenantPresent,
     reading,
     tenantKwh,
     electricityBill,

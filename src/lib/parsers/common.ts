@@ -1,5 +1,5 @@
 import { GENERIC_PATTERNS } from './patterns';
-import { AMOUNT_SRC, MONTH_SRC, monthNameToRange, parseItalianDate, parseItalianNumber } from './numbers';
+import { AMOUNT_SRC, DATE_SRC, MONTH_SRC, TEXT_DATE_SRC, monthNameToRange, parseItalianDate, parseItalianNumber } from './numbers';
 import type { PatternSet, ProviderProfile, SectionKey } from './types';
 
 /** Normalizza il testo estratto: spazi uniformi, righe pulite. */
@@ -91,4 +91,32 @@ export function amountAfter(text: string, index: number, maxDistance = 140): num
   const slice = text.slice(index, index + maxDistance);
   const found = amountsIn(slice);
   return found.length ? found[0] : null;
+}
+
+/** Fine validità delle condizioni economiche: "valide fino al 28 febbraio 2027" o "Data scadenza offerta 28/02/2027". */
+export function findOfferValidUntil(text: string): string | null {
+  const d = `(${DATE_SRC}|${TEXT_DATE_SRC})`;
+  const patterns = [
+    new RegExp(String.raw`condizioni\s+economiche[^\n]{0,60}?valid[ea]\s+fino\s+al\s+` + d, 'i'),
+    new RegExp(String.raw`scadenza\s+offerta\s+` + d, 'i'),
+  ];
+  for (const re of patterns) {
+    const m = text.match(re);
+    const iso = m ? parseItalianDate(m[1]) : null;
+    if (iso) return iso;
+  }
+  return null;
+}
+
+/** Righe del riepilogo IVA: "IVA 22% 88,37 19,44" (aliquota, imponibile, imposta). */
+export function findVatBreakdown(text: string): { rate: number; taxable: number; amount: number }[] {
+  const out: { rate: number; taxable: number; amount: number }[] = [];
+  const re = /^iva\s+(\d{1,2}(?:,\d+)?)\s*%\s+(-?(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})\s+(-?(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})\s*$/i;
+  for (const raw of text.split('\n')) {
+    const m = raw.trim().match(re);
+    if (!m) continue;
+    const [rate, taxable, amount] = [m[1], m[2], m[3]].map((x) => parseItalianNumber(x));
+    if (rate !== null && taxable !== null && amount !== null) out.push({ rate, taxable, amount });
+  }
+  return out;
 }

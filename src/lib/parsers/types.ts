@@ -40,6 +40,7 @@ export interface ElectricityParseResult {
   vatRate: number | null;
   vatAmount: number | null;
   lines: BillLine[];
+  offerValidUntil: string | null;
   /** Nomi dei campi estratti automaticamente */
   extracted: string[];
   ok: boolean;
@@ -52,6 +53,8 @@ export interface GasParseResult {
   month: string | null;
   smc: number | null;
   totalAmount: number | null;
+  vatBreakdown: { rate: number; taxable: number; amount: number }[];
+  offerValidUntil: string | null;
   extracted: string[];
   ok: boolean;
 }

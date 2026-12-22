@@ -171,6 +171,7 @@ pagare
 73,00   €
 
 Consumo   totale   fatturato   261,57   kWh
+Le   condizioni   economiche   dell'offerta   sono   valide   fino   al   28   febbraio   2027
 Consumo   da   inizio   fornitura   5.936,58   kWh
 Periodo   di   riferimento   01   marzo   2026   -   30   novembre   2026
 Scontrino   dell'energia
@@ -228,6 +229,10 @@ describe('bolletta luce E.ON senza "Elementi di dettaglio"', () => {
     expect(Math.round(sum * 100) / 100).toBe(73);
   });
 
+  it('legge la scadenza delle condizioni dell’offerta', () => {
+    expect(res.offerValidUntil).toBe('2027-02-28');
+  });
+
   it('la stessa bolletta di settembre senza dettaglio dà le stesse voci del dettaglio', () => {
     const settembre = EON_LUCE.slice(0, EON_LUCE.lastIndexOf('Elementi   di   Dettaglio   Energia'))
       .concat('Totale   spesa   per   la   vendita   di   energia\nelettrica\n85,22   €\ndi   cui   importo   per   quota   consumi   76,13   €\ndi   cui   importo   per   quota   fissa   9,09   €\nF.C.   ART.2   COM.3   L.A   -0,05   0,00\n')
@@ -259,11 +264,22 @@ Consumo   totale   fatturato   31,17   Smc
 Consumo   da   inizio   fornitura   242,29   Smc
 Periodo   di   riferimento   01   marzo   2026   -   30   settembre   2026
 Totale   bolletta   46,00   €
-Totale   da   pagare   46,00   €`);
+Totale   da   pagare   46,00   €
+Data   scadenza   offerta   28/02/2027
+Riepilogo   IVA
+IVA   10%   4,46   0,45
+IVA   22%   33,12   7,29
+F.C.   ART.2   COM.3   L.A   0,68   0,00
+Totale   IVA   7,74`);
     expect(res.month).toBe('2026-09');
     expect(res.periodStart).toBe('2026-09-01');
     expect(res.smc).toBe(31.17);
     expect(res.totalAmount).toBe(46);
+    expect(res.offerValidUntil).toBe('2027-02-28');
+    expect(res.vatBreakdown).toEqual([
+      { rate: 10, taxable: 4.46, amount: 0.45 },
+      { rate: 22, taxable: 33.12, amount: 7.29 },
+    ]);
   });
 });
 

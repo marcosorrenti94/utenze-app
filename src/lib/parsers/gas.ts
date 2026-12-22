@@ -1,4 +1,4 @@
-import { findPeriod, findTotal, firstNumber, mergePatterns, normalizeText } from './common';
+import { findOfferValidUntil, findPeriod, findTotal, findVatBreakdown, firstNumber, mergePatterns, normalizeText } from './common';
 import { suggestMonth } from './numbers';
 import { detectProvider } from './providers';
 import type { GasParseResult } from './types';
@@ -30,6 +30,8 @@ export function parseGasBill(rawText: string): GasParseResult {
     month: suggestMonth(period.start, period.end),
     smc,
     totalAmount,
+    vatBreakdown: findVatBreakdown(text),
+    offerValidUntil: findOfferValidUntil(text),
     extracted,
     ok: totalAmount !== null || smc !== null,
   };

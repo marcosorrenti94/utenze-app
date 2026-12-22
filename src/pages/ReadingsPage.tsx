@@ -16,6 +16,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useData, useDb } from '@/state/DataContext';
 import { useNames } from '@/hooks/useNames';
 import { estimateMonthEnd, validateReading, withConsumption } from '@/lib/calc/readings';
+import { nextReadingMonth } from '@/lib/calc/checks';
 import { currentMonth, formatDate, formatKwh, formatMonth, formatNumber, todayIso } from '@/lib/format';
 import { cn, fileExtension, openBlob, uid } from '@/lib/utils';
 
@@ -81,7 +82,11 @@ export function ReadingsPage() {
   const initial = readings.find((r) => r.isInitial) ?? null;
   const threshold = db.settings.anomalyThresholdPercent;
 
-  const [form, setForm] = useState<FormState>({ month: currentMonth(), date: todayIso(), value: null, photo: null });
+  // Mese proposto: quello dopo l'ultima lettura (non il mese corrente), così le letture fatte in ritardo
+  // finiscono nel mese giusto senza doverlo cambiare a mano
+  const expectedMonth = nextReadingMonth(db.readings);
+  const [form, setForm] = useState<FormState>(() => ({ month: expectedMonth ?? currentMonth(), date: todayIso(), value: null, photo: null }));
+  const skipsMonth = Boolean(initial && expectedMonth && form.month > expectedMonth);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<Reading | null>(null);
   const [deleting, setDeleting] = useState<Reading | null>(null);
@@ -203,6 +208,17 @@ export function ReadingsPage() {
                 </div>
               </Field>
 
+              {skipsMonth && expectedMonth && (
+                <div className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-900 dark:text-amber-200" role="status">
+                  <p>
+                    Manca ancora la lettura di <strong>{formatMonth(expectedMonth, false)}</strong>: questa lettura è di{' '}
+                    {formatMonth(expectedMonth, false)}? Se la salvi su {formatMonth(form.month, false)}, il consumo comprenderà più mesi.
+                  </p>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setForm({ ...form, month: expectedMonth, note: undefined })}>
+                    Sì, è di {formatMonth(expectedMonth, false)}
+                  </Button>
+                </div>
+              )}
               {estimate && (
                 <div className="space-y-2 rounded-xl border border-sky-500/25 bg-sky-500/5 p-3 text-sm" role="status">
                   <p className="flex items-start gap-2 text-sky-900 dark:text-sky-200">

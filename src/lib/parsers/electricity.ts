@@ -1,6 +1,6 @@
 import type { BillLine, ElecCategory } from '@/types';
 import { CATEGORIES, CATEGORY_LABELS } from '@/lib/calc/defaults';
-import { amountAfter, amountsIn, findPeriod, findTotal, firstNumber, mergePatterns, normalizeText } from './common';
+import { amountAfter, amountsIn, findOfferValidUntil, findPeriod, findTotal, firstNumber, mergePatterns, normalizeText } from './common';
 import { parseDetailSection } from './detail';
 import { parseReceiptSection } from './receipt';
 import { suggestMonth } from './numbers';
@@ -142,6 +142,7 @@ export function parseElectricityBill(rawText: string): ElectricityParseResult {
       vatRate: detail.vatRate,
       vatAmount: detail.vatAmount,
       lines: detail.lines,
+      offerValidUntil: findOfferValidUntil(text),
       extracted,
       ok: true,
     };
@@ -200,6 +201,7 @@ export function parseElectricityBill(rawText: string): ElectricityParseResult {
     vatRate,
     vatAmount,
     lines,
+    offerValidUntil: findOfferValidUntil(text),
     extracted,
     ok,
   };

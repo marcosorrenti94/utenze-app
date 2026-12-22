@@ -30,6 +30,10 @@ export interface Settings {
   gasTenantPercent: number;
   /** Soglia (in %) oltre la media per segnalare un consumo anomalo (default 50). */
   anomalyThresholdPercent: number;
+  /** Data di arrivo di chi paga la quota (AAAA-MM-GG): i mesi precedenti non le vengono addebitati. */
+  tenantFrom?: string;
+  /** Data di uscita (AAAA-MM-GG): i mesi successivi non le vengono addebitati. */
+  tenantTo?: string;
 }
 
 export interface Reading {
@@ -77,11 +81,20 @@ export interface ElectricityBill {
   /** Importo IVA in bolletta (€) */
   vatAmount: number;
   lines: BillLine[];
+  /** Fine validità delle condizioni economiche dell'offerta (AAAA-MM-GG), se indicata in bolletta */
+  offerValidUntil?: string;
   pdfPath?: string;
   /** Campi compilati automaticamente dal parser (da verificare) */
   autoExtracted?: string[];
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface VatLine {
+  /** Aliquota (%) */
+  rate: number;
+  taxable: number;
+  amount: number;
 }
 
 export interface GasBill {
@@ -92,6 +105,10 @@ export interface GasBill {
   periodEnd?: string;
   smc: number;
   totalAmount: number;
+  /** Riepilogo IVA della bolletta (es. 10% e 22%), se letto dal PDF */
+  vatBreakdown?: VatLine[];
+  /** Fine validità delle condizioni economiche dell'offerta (AAAA-MM-GG), se indicata in bolletta */
+  offerValidUntil?: string;
   pdfPath?: string;
   autoExtracted?: string[];
   createdAt: string;

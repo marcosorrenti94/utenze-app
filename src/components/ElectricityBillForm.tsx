@@ -13,7 +13,9 @@ import { AutoBadge } from './AutoBadge';
 import { WarningList } from './WarningList';
 import { CATEGORIES, CATEGORY_LABELS } from '@/lib/calc/defaults';
 import { computeElectricity } from '@/lib/calc/electricity';
-import { calcSettingsForMonth, checkPeriod } from '@/lib/calc/summary';
+import { allExcluded, calcSettingsForMonth, checkPeriod } from '@/lib/calc/summary';
+import { electricityBillChecks, isTenantMonth } from '@/lib/calc/checks';
+import { ShareSplit } from './ShareSplit';
 import { readingForMonth, tenantKwhForMonth } from '@/lib/calc/readings';
 import { formatEuro, formatEuroPrecise, formatKwh, formatMonth } from '@/lib/format';
 import { useDb } from '@/state/DataContext';
@@ -39,22 +41,23 @@ export function ElectricityBillForm({ initial, fileName, onCancel, onSave }: Pro
   const setLine = (id: string, patch: Partial<BillLine>) =>
     setBill((b) => ({ ...b, lines: b.lines.map((l) => (l.id === id ? { ...l, ...patch } : l)) }));
 
-  const tenantKwh = tenantKwhForMonth(db.readings, bill.month);
+  const present = isTenantMonth(db.settings, bill.month);
+  const tenantKwh = present ? tenantKwhForMonth(db.readings, bill.month) : null;
   const preview = useMemo(() => {
     const settings = calcSettingsForMonth(db, bill.month);
     return computeElectricity({
       bill,
       tenantKwh: tenantKwh ?? 0,
-      allocation: settings.allocation,
+      allocation: present ? settings.allocation : allExcluded(),
       vatMode: settings.vatMode,
       tenantName: db.settings.tenantName,
     });
-  }, [bill, tenantKwh, db]);
-  const warnings = [...preview.warnings];
-  if (tenantKwh === null) {
+  }, [bill, tenantKwh, db, present]);
+  const warnings = [...preview.warnings, ...electricityBillChecks(db, bill)];
+  if (present && tenantKwh === null) {
     warnings.unshift({ level: 'warning', code: 'missing-reading', message: `Nessuna lettura del contascatti per ${formatMonth(bill.month, false)}.` });
   }
-  const period = checkPeriod(readingForMonth(db.readings, bill.month), bill);
+  const period = present ? checkPeriod(readingForMonth(db.readings, bill.month), bill) : null;
   if (period && period.level !== 'info') warnings.push(period);
   const duplicate = db.electricityBills.some((b) => b.month === bill.month && b.id !== bill.id);
 
@@ -114,6 +117,9 @@ export function ElectricityBillForm({ initial, fileName, onCancel, onSave }: Pro
               </Field>
               <Field id="eb-vat" label="Importo IVA (€)" auto={isAuto('vatAmount')}>
                 <NumberInput id="eb-vat" value={bill.vatAmount || null} onValueChange={(v) => set('vatAmount', v ?? 0)} allowNegative className="tabular" />
+              </Field>
+              <Field id="eb-offer" label="Offerta valida fino al" auto={isAuto('offerValidUntil')} hint="Per il promemoria in dashboard">
+                <Input id="eb-offer" type="date" value={bill.offerValidUntil ?? ''} onChange={(e) => set('offerValidUntil', e.target.value || undefined)} />
               </Field>
             </div>
 
@@ -229,22 +235,27 @@ export function ElectricityBillForm({ initial, fileName, onCancel, onSave }: Pro
               </ul>
             </div>
 
-            <div className="grid gap-4 rounded-2xl border bg-gradient-to-br from-amber-500/5 to-violet-500/5 p-4 sm:grid-cols-4">
-              <div>
-                <p className="text-xs text-muted-foreground">Somma voci + IVA</p>
-                <p className="font-semibold tabular">{formatEuro(preview.computedTotal)}</p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Costo a consumo</p>
-                <p className="font-semibold tabular">{preview.unitCost === null ? '—' : `${formatEuroPrecise(preview.unitCost)}/kWh`}</p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">kWh {names.tenant}</p>
-                <p className="font-semibold tabular">{formatKwh(tenantKwh)}</p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Quota {names.tenant} (anteprima)</p>
-                <p className="text-lg font-semibold tabular text-violet-600 dark:text-violet-300">{formatEuro(preview.tenantTotal)}</p>
+            <div className="space-y-4 rounded-2xl border bg-gradient-to-br from-amber-500/5 to-violet-500/5 p-4">
+              <ShareSplit
+                names={names}
+                tenant={preview.tenantTotal}
+                owner={preview.ownerTotal}
+                size="lg"
+                note={present ? undefined : `${names.tenant} non abitava qui in ${formatMonth(bill.month, false)}: tutta la bolletta resta a ${names.owner}.`}
+              />
+              <div className="grid grid-cols-3 gap-3 border-t pt-3 text-sm">
+                <div>
+                  <p className="text-xs text-muted-foreground">Somma voci + IVA</p>
+                  <p className="font-medium tabular">{formatEuro(preview.computedTotal)}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Costo a consumo</p>
+                  <p className="font-medium tabular">{preview.unitCost === null ? '—' : `${formatEuroPrecise(preview.unitCost)}/kWh`}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">kWh {names.tenant}</p>
+                  <p className="font-medium tabular">{formatKwh(tenantKwh)}</p>
+                </div>
               </div>
             </div>
 

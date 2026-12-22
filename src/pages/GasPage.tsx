@@ -18,6 +18,9 @@ import { useNames } from '@/hooks/useNames';
 import { extractPdfText, parseGasBill } from '@/lib/parsers';
 import { computeGas } from '@/lib/calc/gas';
 import { calcSettingsForMonth } from '@/lib/calc/summary';
+import { gasBillChecks, isTenantMonth } from '@/lib/calc/checks';
+import { ShareSplit } from '@/components/ShareSplit';
+import { WarningList } from '@/components/WarningList';
 import { currentMonth, formatDate, formatEuro, formatMonth, formatNumber } from '@/lib/format';
 import { openBlob, uid } from '@/lib/utils';
 
@@ -56,7 +59,9 @@ export function GasPage() {
         periodEnd: r.periodEnd ?? undefined,
         smc: r.smc ?? 0,
         totalAmount: r.totalAmount ?? 0,
-        autoExtracted: extracted,
+        ...(r.vatBreakdown.length ? { vatBreakdown: r.vatBreakdown } : {}),
+        ...(r.offerValidUntil ? { offerValidUntil: r.offerValidUntil } : {}),
+        autoExtracted: r.offerValidUntil ? [...extracted, 'offerValidUntil'] : extracted,
       });
       if (r.ok) toast.success('Dati estratti dal PDF', { description: 'Verifica i valori prima di salvare.' });
       else toast.warning('Non sono riuscito a leggere i dati', { description: 'Compila il modulo manualmente.' });
@@ -90,7 +95,10 @@ export function GasPage() {
     }
   }
 
-  const preview = draft ? computeGas(draft, calcSettingsForMonth(db, draft.month).gasTenantPercent) : null;
+  // Quota dell'inquilina: 0 nei mesi in cui non abitava lì
+  const gasPercent = (month: string) => (isTenantMonth(db.settings, month) ? calcSettingsForMonth(db, month).gasTenantPercent : 0);
+  const preview = draft ? computeGas(draft, gasPercent(draft.month)) : null;
+  const draftWarnings = draft ? gasBillChecks(db, draft) : [];
   const set = <K extends keyof GasBill>(k: K, v: GasBill[K]) => setDraft((d) => (d ? { ...d, [k]: v } : d));
 
   return (
@@ -144,19 +152,26 @@ export function GasPage() {
                     <Field id="g-total" label="Totale bolletta (€)" auto={auto.has('totalAmount')}>
                       <NumberInput id="g-total" value={draft.totalAmount || null} onValueChange={(v) => set('totalAmount', v ?? 0)} allowNegative className="tabular" />
                     </Field>
+                    <Field id="g-offer" label="Offerta valida fino al" auto={auto.has('offerValidUntil')} hint="Per il promemoria in dashboard">
+                      <Input id="g-offer" type="date" value={draft.offerValidUntil ?? ''} onChange={(e) => set('offerValidUntil', e.target.value || undefined)} />
+                    </Field>
                   </div>
                   {preview && (
-                    <div className="grid grid-cols-2 gap-4 rounded-2xl border bg-gradient-to-br from-cyan-500/5 to-violet-500/5 p-4">
-                      <div>
-                        <p className="text-xs text-muted-foreground">Quota {names.tenant} ({formatNumber(preview.percent)}%)</p>
-                        <p className="text-xl font-semibold tabular text-violet-600 dark:text-violet-300">{formatEuro(preview.tenantTotal)}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-muted-foreground">Quota {names.owner}</p>
-                        <p className="text-xl font-semibold tabular text-emerald-600 dark:text-emerald-400">{formatEuro(preview.ownerTotal)}</p>
-                      </div>
+                    <div className="rounded-2xl border bg-gradient-to-br from-cyan-500/5 to-violet-500/5 p-4">
+                      <ShareSplit
+                        names={names}
+                        tenant={preview.tenantTotal}
+                        owner={preview.ownerTotal}
+                        size="lg"
+                        note={
+                          isTenantMonth(db.settings, draft.month)
+                            ? undefined
+                            : `${names.tenant} non abitava qui in ${formatMonth(draft.month, false)}: tutta la bolletta resta a ${names.owner}.`
+                        }
+                      />
                     </div>
                   )}
+                  <WarningList warnings={draftWarnings} hideInfo />
                   {db.gasBills.some((b) => b.month === draft.month && b.id !== draft.id) && (
                     <p className="text-xs text-amber-700 dark:text-amber-300">
                       Esiste già una bolletta gas per {formatMonth(draft.month, false)}: verrà sostituita.
@@ -196,7 +211,8 @@ export function GasPage() {
             ) : (
               <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {bills.map((b) => {
-                  const g = computeGas(b, calcSettingsForMonth(db, b.month).gasTenantPercent);
+                  const g = computeGas(b, gasPercent(b.month));
+                  const present = isTenantMonth(db.settings, b.month);
                   return (
                     <li key={b.id} className="rounded-xl border bg-card p-4 transition-shadow hover:shadow-lift">
                       <div className="flex items-start justify-between gap-2">
@@ -212,9 +228,13 @@ export function GasPage() {
                         <p className="text-xl font-semibold tabular">{formatEuro(b.totalAmount)}</p>
                         <p className="text-sm text-muted-foreground tabular">{b.smc ? `${formatNumber(b.smc)} Smc` : ''}</p>
                       </div>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {names.tenant} <span className="font-medium text-violet-600 dark:text-violet-300 tabular">{formatEuro(g.tenantTotal)}</span>
-                      </p>
+                      <ShareSplit
+                        className="mt-3"
+                        names={names}
+                        tenant={g.tenantTotal}
+                        owner={g.ownerTotal}
+                        note={present ? undefined : `${names.tenant} non abitava qui: tutto a ${names.owner}.`}
+                      />
                       <div className="mt-3 flex flex-wrap gap-1 border-t pt-3">
                         {b.pdfPath && (
                           <Button

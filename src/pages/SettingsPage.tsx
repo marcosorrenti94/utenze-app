@@ -61,7 +61,7 @@ export function SettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle>Generali</CardTitle>
-            <CardDescription>Nomi usati nei messaggi e nei PDF, quota gas e soglia consumi anomali.</CardDescription>
+            <CardDescription>Nomi, periodo in cui l'inquilina abita qui, quota gas e soglia consumi anomali.</CardDescription>
           </CardHeader>
           <CardContent>
             <fieldset disabled={readOnly} className="grid min-w-0 gap-4 sm:grid-cols-2">
@@ -70,6 +70,12 @@ export function SettingsPage() {
             </Field>
             <Field id="s-owner" label="Il tuo nome">
               <Input id="s-owner" value={s.ownerName} onChange={(e) => setS({ ...s, ownerName: e.target.value })} />
+            </Field>
+            <Field id="s-from" label={`${s.tenantName || 'Inquilina'} abita qui dal`} hint="I mesi precedenti non le vengono addebitati">
+              <Input id="s-from" type="date" value={s.tenantFrom ?? ''} onChange={(e) => setS({ ...s, tenantFrom: e.target.value || undefined })} />
+            </Field>
+            <Field id="s-to" label="Fino al (facoltativo)" hint="Da compilare quando lascia l'appartamento">
+              <Input id="s-to" type="date" value={s.tenantTo ?? ''} min={s.tenantFrom} onChange={(e) => setS({ ...s, tenantTo: e.target.value || undefined })} />
             </Field>
             <Field id="s-gas" label={`Quota gas ${s.tenantName || 'inquilina'} (%)`} hint="Predefinito: 35%">
               <NumberInput

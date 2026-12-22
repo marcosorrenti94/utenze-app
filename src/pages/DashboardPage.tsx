@@ -32,7 +32,9 @@ import { buildAllSummaries } from '@/lib/calc/summary';
 import { electricitySplitByMonth, gasSplitByMonth } from '@/lib/calc/split';
 import { billBreakdown } from '@/lib/calc/electricity';
 import { CATEGORY_COLORS, COLORS } from '@/lib/palette';
-import { formatEuro, formatKwh, formatMonth, formatMonthShort, formatNumber, formatPercent, previousMonth } from '@/lib/format';
+import { formatEuro, formatKwh, formatMonth, formatMonthShort, formatNumber, formatPercent, previousMonth, todayIso } from '@/lib/format';
+import { monthsToClose, offerExpiryNotices } from '@/lib/calc/checks';
+import { MonthChecklist } from '@/components/MonthChecklist';
 import type { Route } from '@/hooks/useHashRoute';
 import { cn } from '@/lib/utils';
 
@@ -140,15 +142,19 @@ export function DashboardPage({ navigate }: { navigate: (r: Route, p?: string) =
     );
   }
 
-  // KPI
-  const latest = summaries[0];
-  const prev = summaries.find((s) => s.month === previousMonth(latest.month)) ?? null;
+  // KPI: solo i mesi in cui chi paga la quota abitava lì (i grafici invece mostrano tutti i mesi)
+  const present = summaries.filter((s) => s.tenantPresent);
+  const kpi = present.length ? present : summaries;
+  const latest = kpi[0];
+  const prev = kpi.find((s) => s.month === previousMonth(latest.month)) ?? null;
   const variation = prev && prev.tenantTotal !== 0 ? ((latest.tenantTotal - prev.tenantTotal) / prev.tenantTotal) * 100 : null;
   const kwhVariation = prev?.tenantKwh && latest.tenantKwh !== null ? ((latest.tenantKwh - prev.tenantKwh) / prev.tenantKwh) * 100 : null;
-  const yearSummaries = summaries.filter((s) => selectedYear === 'all' || s.month.startsWith(selectedYear));
+  const yearSummaries = kpi.filter((s) => selectedYear === 'all' || s.month.startsWith(selectedYear));
   const collected = yearSummaries.filter((s) => s.payment.paid).reduce((a, s) => a + s.tenantTotal, 0);
-  const outstanding = summaries.filter((s) => !s.payment.paid && s.tenantTotal > 0).reduce((a, s) => a + s.tenantTotal, 0);
-  const outstandingCount = summaries.filter((s) => !s.payment.paid && s.tenantTotal > 0).length;
+  const outstanding = kpi.filter((s) => !s.payment.paid && s.tenantTotal > 0).reduce((a, s) => a + s.tenantTotal, 0);
+  const outstandingCount = kpi.filter((s) => !s.payment.paid && s.tenantTotal > 0).length;
+  const toClose = monthsToClose(db, todayIso());
+  const notices = offerExpiryNotices(db, todayIso());
 
   const lastBill = [...db.electricityBills].sort((a, b) => b.month.localeCompare(a.month))[0];
   const donut = lastBill ? billBreakdown(lastBill) : [];
@@ -244,6 +250,8 @@ export function DashboardPage({ navigate }: { navigate: (r: Route, p?: string) =
           sub={outstandingCount ? `${outstandingCount} mesi in sospeso` : 'Tutto incassato'}
         />
       </div>
+
+      <MonthChecklist months={toClose} notices={notices} navigate={navigate} readOnly={readOnly} />
 
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
         <PersonSplitCard
