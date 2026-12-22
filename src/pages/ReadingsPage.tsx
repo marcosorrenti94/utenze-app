@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Camera, Flag, Gauge, ImageIcon, Loader2, Pencil, Plus, Trash2, TrendingUp } from 'lucide-react';
+import { CalendarClock, Camera, Flag, Gauge, ImageIcon, Loader2, Pencil, Plus, Trash2, TrendingUp } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Reading } from '@/types';
 import { Button } from '@/components/ui/button';
@@ -15,7 +15,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useData, useDb } from '@/state/DataContext';
 import { useNames } from '@/hooks/useNames';
-import { validateReading, withConsumption } from '@/lib/calc/readings';
+import { estimateMonthEnd, validateReading, withConsumption } from '@/lib/calc/readings';
 import { currentMonth, formatDate, formatKwh, formatMonth, formatNumber, todayIso } from '@/lib/format';
 import { cn, fileExtension, openBlob, uid } from '@/lib/utils';
 
@@ -24,6 +24,8 @@ interface FormState {
   date: string;
   value: number | null;
   photo: File | null;
+  /** Nota salvata con la lettura (es. quando il valore è una stima di fine mese) */
+  note?: string;
 }
 
 function ConsumptionPreview({ consumption, average }: { consumption: number | null; average: number | null }) {
@@ -94,6 +96,22 @@ export function ReadingsPage() {
     [db.readings, form, initial, threshold],
   );
 
+  // Lettura fatta dopo la fine del mese: propone il valore stimato a fine mese
+  const estimate = useMemo(
+    () => (initial && form.value !== null ? estimateMonthEnd(db.readings, { month: form.month, date: form.date, value: form.value }) : null),
+    [db.readings, form.month, form.date, form.value, initial],
+  );
+
+  function applyEstimate() {
+    if (!estimate || form.value === null) return;
+    setForm({
+      ...form,
+      date: estimate.date,
+      value: estimate.value,
+      note: `Stimata a fine mese dalla lettura del ${formatDate(form.date)} (${formatNumber(form.value)} kWh): consumo diviso per giorni, ${estimate.daysToMonthEnd} su ${estimate.daysTotal}.`,
+    });
+  }
+
   async function savePhoto(file: File | null, month: string, id: string): Promise<string | undefined> {
     if (!file) return undefined;
     const path = `photos/${month}-${id.slice(0, 8)}.${fileExtension(file.name, 'jpg')}`;
@@ -114,6 +132,7 @@ export function ReadingsPage() {
       value: form.value,
       isInitial: !initial,
       ...(photoPath ? { photoPath } : {}),
+      ...(form.note ? { note: form.note } : {}),
     };
     const ok = await update((d) => {
       d.readings.push(reading);
@@ -163,10 +182,10 @@ export function ReadingsPage() {
             <form onSubmit={submit} className="space-y-4" noValidate>
               <div className="grid grid-cols-2 gap-3">
                 <Field id="r-month" label="Mese di riferimento">
-                  <Input id="r-month" type="month" value={form.month} onChange={(e) => setForm({ ...form, month: e.target.value })} required />
+                  <Input id="r-month" type="month" value={form.month} onChange={(e) => setForm({ ...form, month: e.target.value, note: undefined })} required />
                 </Field>
                 <Field id="r-date" label="Data lettura">
-                  <Input id="r-date" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} required />
+                  <Input id="r-date" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value, note: undefined })} required />
                 </Field>
               </div>
               <Field id="r-value" label="Lettura cumulativa (kWh)">
@@ -174,7 +193,7 @@ export function ReadingsPage() {
                   <NumberInput
                     id="r-value"
                     value={form.value}
-                    onValueChange={(v) => setForm({ ...form, value: v })}
+                    onValueChange={(v) => setForm({ ...form, value: v, note: undefined })}
                     placeholder="es. 12345,6"
                     className="h-14 pr-14 text-2xl font-semibold tabular"
                     aria-invalid={validation.errors.length > 0 && form.value !== null}
@@ -183,6 +202,26 @@ export function ReadingsPage() {
                   <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">kWh</span>
                 </div>
               </Field>
+
+              {estimate && (
+                <div className="space-y-2 rounded-xl border border-sky-500/25 bg-sky-500/5 p-3 text-sm" role="status">
+                  <p className="flex items-start gap-2 text-sky-900 dark:text-sky-200">
+                    <CalendarClock className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    <span>
+                      La lettura è del {formatDate(form.date)}, dopo la fine di {formatMonth(form.month, false)}. Dividendo per giorni il consumo
+                      dal {formatDate(estimate.from.date)} ({estimate.daysToMonthEnd} giorni su {estimate.daysTotal}), il{' '}
+                      {formatDate(estimate.date)} il contascatti segnava circa <strong className="tabular">{formatNumber(estimate.value)} kWh</strong>.
+                    </span>
+                  </p>
+                  <Button type="button" size="sm" variant="outline" onClick={applyEstimate}>
+                    Usa la stima al {formatDate(estimate.date)}
+                  </Button>
+                  <p className="text-xs text-muted-foreground">
+                    I giorni successivi restano nel consumo del mese dopo, che partirà dal valore stimato: nulla va perso.
+                  </p>
+                </div>
+              )}
+              {form.note && <p className="rounded-lg bg-muted/40 px-3 py-2 text-xs text-muted-foreground">{form.note}</p>}
 
               <AnimatePresence>
                 {initial && form.value !== null && <ConsumptionPreview consumption={validation.consumption} average={validation.average} />}
@@ -244,6 +283,7 @@ export function ReadingsPage() {
                         <p className="text-xs text-muted-foreground">
                           {formatDate(r.date)} · <span className="tabular">{formatNumber(r.value)} kWh</span>
                         </p>
+                        {r.note && <p className="mt-0.5 text-[11px] text-muted-foreground">{r.note}</p>}
                       </div>
                       <div className="text-right">
                         <p className="text-sm font-semibold tabular">{r.consumption === null ? '—' : `+${formatKwh(r.consumption)}`}</p>

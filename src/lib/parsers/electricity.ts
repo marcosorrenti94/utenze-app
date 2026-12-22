@@ -2,6 +2,7 @@ import type { BillLine, ElecCategory } from '@/types';
 import { CATEGORIES, CATEGORY_LABELS } from '@/lib/calc/defaults';
 import { amountAfter, amountsIn, findPeriod, findTotal, firstNumber, mergePatterns, normalizeText } from './common';
 import { parseDetailSection } from './detail';
+import { parseReceiptSection } from './receipt';
 import { suggestMonth } from './numbers';
 import { detectProvider } from './providers';
 import type { ElectricityParseResult, PatternSet, SectionKey } from './types';
@@ -125,8 +126,9 @@ export function parseElectricityBill(rawText: string): ElectricityParseResult {
   );
   if (totalKwh !== null) extracted.push('totalKwh');
 
-  // Tabella "Elementi di dettaglio": importi esatti per voce, verificati contro il totale da pagare
-  const detail = parseDetailSection(text, totalAmount);
+  // Tabella "Elementi di dettaglio" o, se manca, "Scontrino dell'energia" + riepiloghi:
+  // importi esatti per voce, verificati contro il totale da pagare
+  const detail = parseDetailSection(text, totalAmount) ?? parseReceiptSection(text, totalAmount);
   if (detail) {
     for (const l of detail.lines) if (l.consumo || l.fisso || l.potenza) extracted.push(`line:${l.category}`);
     extracted.push('vatRate', 'vatAmount');

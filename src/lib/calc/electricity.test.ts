@@ -10,7 +10,7 @@ function legacyAllocation() {
   return a;
 }
 import { computeGas } from './gas';
-import { validateReading, withConsumption } from './readings';
+import { estimateMonthEnd, validateReading, withConsumption } from './readings';
 import { round2 } from './round';
 
 let seq = 0;
@@ -255,6 +255,32 @@ describe('computeGas', () => {
   });
   it('percentuale personalizzata', () => {
     expect(computeGas({ totalAmount: 100 }, 40).tenantTotal).toBe(40);
+  });
+});
+
+describe('stima della lettura di fine mese', () => {
+  // Ester arriva il 15/11 (19,6 kWh); la lettura successiva è del 13/12 (65,2 kWh)
+  const readings = [{ id: 'i', month: '2026-11', date: '2026-11-15', value: 19.6, isInitial: true }];
+
+  it('divide il consumo per giorni: 16 giorni su 28 cadono a novembre', () => {
+    const est = estimateMonthEnd(readings, { month: '2026-11', date: '2026-12-13', value: 65.2 })!;
+    expect(est.date).toBe('2026-11-30');
+    expect(est.daysToMonthEnd).toBe(16);
+    expect(est.daysTotal).toBe(28);
+    expect(est.value).toBe(45.7); // 19,6 + 45,6 × 16/28
+  });
+
+  it('nessuna stima se la lettura è dentro il mese o non c’è una lettura precedente', () => {
+    expect(estimateMonthEnd(readings, { month: '2026-11', date: '2026-11-30', value: 45 })).toBeNull();
+    expect(estimateMonthEnd([], { month: '2026-11', date: '2026-12-13', value: 65.2 })).toBeNull();
+    expect(estimateMonthEnd(readings, { month: '2026-11', date: '2026-12-13', value: 10 })).toBeNull();
+  });
+
+  it('il consumo di novembre e quello di dicembre sommano il consumo reale', () => {
+    const nov = { id: 'n', month: '2026-11', date: '2026-11-30', value: 45.7, isInitial: false };
+    const dec = { id: 'd', month: '2026-12', date: '2026-12-31', value: 110, isInitial: false };
+    const rows = withConsumption([...readings, nov, dec]);
+    expect(round2((rows[1].consumption ?? 0) + (rows[2].consumption ?? 0))).toBe(round2(110 - 19.6));
   });
 });
 

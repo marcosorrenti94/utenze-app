@@ -72,6 +72,50 @@ export function nextReading(readings: Reading[], date: string, excludeId?: strin
   return sorted.find((r) => r.date > date) ?? null;
 }
 
+export interface MonthEndEstimate {
+  /** Ultimo giorno del mese di riferimento (AAAA-MM-GG) */
+  date: string;
+  /** Valore stimato del contascatti a fine mese, arrotondato a 0,1 kWh */
+  value: number;
+  /** Lettura precedente usata come base */
+  from: Reading;
+  /** Giorni dalla lettura precedente alla fine del mese e alla lettura fatta in ritardo */
+  daysToMonthEnd: number;
+  daysTotal: number;
+}
+
+const DAY_MS = 86_400_000;
+
+/** Ultimo giorno di un mese AAAA-MM. */
+export function monthEndDate(month: string): string {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+}
+
+/**
+ * Lettura fatta dopo la fine del mese di riferimento (es. 13/12 per novembre): stima il valore che il contascatti
+ * segnava a fine mese dividendo il consumo per giorni tra la lettura precedente e quella in ritardo.
+ * Esempio: 19,6 kWh il 15/11 e 65,2 kWh il 13/12 → 45,6 kWh in 28 giorni, di cui 16 a novembre → 45,7 kWh al 30/11.
+ * I giorni di dicembre restano nel consumo di dicembre, che partirà dal valore stimato: nulla va perso.
+ */
+export function estimateMonthEnd(
+  readings: Reading[],
+  late: { month: string; date: string; value: number },
+): MonthEndEstimate | null {
+  if (!late.month || !late.date || !Number.isFinite(late.value)) return null;
+  const end = monthEndDate(late.month);
+  if (late.date <= end) return null;
+  const from = previousReading(readings, end);
+  if (!from || from.date >= late.date || late.value < from.value) return null;
+  const t0 = Date.parse(from.date);
+  const tEnd = Date.parse(end) + DAY_MS; // fine dell'ultimo giorno del mese
+  const t1 = Date.parse(late.date);
+  if (![t0, tEnd, t1].every(Number.isFinite) || tEnd <= t0) return null;
+  const share = Math.min(1, (tEnd - t0) / (t1 - t0));
+  const value = Math.round((from.value + (late.value - from.value) * share) * 10) / 10;
+  return { date: end, value, from, daysToMonthEnd: Math.round((tEnd - t0) / DAY_MS), daysTotal: Math.round((t1 - t0) / DAY_MS) };
+}
+
 export interface ReadingValidation {
   errors: string[];
   warnings: string[];

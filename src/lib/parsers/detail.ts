@@ -45,6 +45,16 @@ const lastAmount = (line: string): number | null => {
 };
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+/** Canone RAI: riga dedicata con l'importo (fuori dalla tabella di dettaglio in molte bollette). 0 se assente. */
+export function findTvLicence(text: string): number {
+  for (const line of text.split('\n')) {
+    if (!/^canone\s+(?:di\s+abbonamento|rai|tv)/i.test(line.trim())) continue;
+    const amount = lastAmount(line);
+    if (amount !== null && amount > 0) return amount;
+  }
+  return 0;
+}
+
 export function parseDetailSection(text: string, totalAmount: number | null): DetailParseResult | null {
   if (totalAmount === null) return null;
   // L'ultima occorrenza è l'intestazione della tabella: la frase compare anche prima, nella guida alla lettura
@@ -103,17 +113,7 @@ export function parseDetailSection(text: string, totalAmount: number | null): De
   }
   if (sectionsFound < 2) return null;
 
-  // Canone RAI: riga dedicata con l'importo (fuori dalla tabella di dettaglio in molte bollette)
-  let rai = 0;
-  for (const line of text.split('\n')) {
-    if (!/^canone\s+(?:di\s+abbonamento|rai|tv)/i.test(line.trim())) continue;
-    const amount = lastAmount(line);
-    if (amount !== null && amount > 0) {
-      rai = amount;
-      break;
-    }
-  }
-  sums.rai.fisso += rai;
+  sums.rai.fisso += findTvLicence(text);
 
   const lines: BillLine[] = CATEGORIES.map((category) => ({
     id: crypto.randomUUID(),

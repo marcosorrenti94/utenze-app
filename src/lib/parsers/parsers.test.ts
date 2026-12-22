@@ -161,6 +161,88 @@ describe('bolletta luce E.ON (Elementi di dettaglio)', () => {
   });
 });
 
+/** Estratto anonimizzato di una bolletta luce E.ON SENZA tabella "Elementi di dettaglio" (novembre 2026). */
+const EON_LUCE_SENZA_DETTAGLIO = `PERIODO   DI   FATTURAZIONE
+
+01   novembre   2026   -   30   novembre   2026
+
+Importo   totale   da
+pagare
+73,00   €
+
+Consumo   totale   fatturato   261,57   kWh
+Consumo   da   inizio   fornitura   5.936,58   kWh
+Periodo   di   riferimento   01   marzo   2026   -   30   novembre   2026
+Scontrino   dell'energia
+Quota   consumi   37,69   €
+Spesa   totale   quota   consumi   261,57   kWh   x   0,144093   € /kWh   37,69   €
+di   cui   spesa   per   vendita   energia   elettrica   261,57   kWh   x   0,096227   € /kWh   25,17   €
+di   cui   spesa   per   la   rete   e   gli   oneri   generali   di
+sistema
+261,57   kWh   x   0,047865   € /kWh   12,52   €
+Quota   fissa   e   quota   potenza   22,87   €
+Spesa   totale   quota   fissa   1   mese   x   11,010000   € /mese   11,01   €
+Spesa   totale   quota   potenza   6,0   kW   x   1   mese   x   1,976667   € /kW   11,86   €
+Altre   partite   -0,15   €
+Arrotondamento   (Attuale   -0,38   +   Precedente   0,23)   -0,15   €
+Accise   e   IVA   12,59   €
+Totale   bolletta   73,00   €
+Totale   da   pagare   73,00   €
+Totale   spesa   per   la   vendita   di   energia
+elettrica
+34,26   €
+di   cui   importo   per   quota   consumi   25,17   €
+di   cui   importo   per   quota   fissa   9,09   €
+consumati   sono   negli
+Elementi   di   dettaglio.
+Accisa   261,568   5,94
+Totale   Imposte   261,568   5,94
+Riepilogo   IVA
+IVA   10%   66,50   6,65
+F.C.   ART.2   COM.3   L.A   -0,15   0,00
+Totale   IVA   6,65
+Totale   Quota   variabile   8,67
+Totale   oneri   generali   di   sistema   8,67
+`;
+
+describe('bolletta luce E.ON senza "Elementi di dettaglio"', () => {
+  const res = parseElectricityBill(EON_LUCE_SENZA_DETTAGLIO);
+  const cat = (c: string) => res.lines.find((l) => l.category === c)!;
+
+  it('ricostruisce le voci dallo Scontrino dell’energia', () => {
+    expect(res.month).toBe('2026-11');
+    expect(res.totalAmount).toBe(73);
+    expect(res.totalKwh).toBe(261.57);
+    expect(res.vatRate).toBe(10);
+    expect(res.vatAmount).toBe(6.65); // non "Accise e IVA 12,59"
+    expect(cat('energia')).toMatchObject({ consumo: 25.17, fisso: 9.09, potenza: 0 });
+    expect(cat('trasporto')).toMatchObject({ consumo: 3.85, fisso: 1.92, potenza: 11.86 });
+    expect(cat('oneri')).toMatchObject({ consumo: 8.67 });
+    expect(cat('accise')).toMatchObject({ consumo: 5.94 });
+    expect(cat('rai')).toMatchObject({ fisso: 0 }); // novembre: niente canone
+    expect(cat('altre')).toMatchObject({ consumo: -0.15, vatExempt: true });
+  });
+
+  it('le voci + IVA tornano al totale da pagare', () => {
+    const sum = res.lines.reduce((s, l) => s + l.consumo + l.fisso + l.potenza, 0) + (res.vatAmount ?? 0);
+    expect(Math.round(sum * 100) / 100).toBe(73);
+  });
+
+  it('la stessa bolletta di settembre senza dettaglio dà le stesse voci del dettaglio', () => {
+    const settembre = EON_LUCE.slice(0, EON_LUCE.lastIndexOf('Elementi   di   Dettaglio   Energia'))
+      .concat('Totale   spesa   per   la   vendita   di   energia\nelettrica\n85,22   €\ndi   cui   importo   per   quota   consumi   76,13   €\ndi   cui   importo   per   quota   fissa   9,09   €\nF.C.   ART.2   COM.3   L.A   -0,05   0,00\n')
+      .replace('Totale   bolletta   170,00   €', 'Spesa   totale   quota   consumi   787,79   kWh   x   0,144506   € /kWh   113,84   €\nSpesa   totale   quota   fissa   1   mese   x   11,010000   € /mese   11,01   €\nSpesa   totale   quota   potenza   6,0   kW   x   1   mese   x   1,976667   € /kW   11,86   €\nAltre   partite   -0,05   €\nTotale   bolletta   170,00   €');
+    const r = parseElectricityBill(settembre);
+    const c = (k: string) => r.lines.find((l) => l.category === k)!;
+    expect(r.vatAmount).toBe(15.46);
+    expect(c('energia')).toMatchObject({ consumo: 76.13, fisso: 9.09 });
+    expect(c('trasporto')).toMatchObject({ consumo: 11.6, fisso: 1.92, potenza: 11.86 });
+    expect(c('oneri')).toMatchObject({ consumo: 26.11 });
+    expect(c('rai')).toMatchObject({ fisso: 9 });
+    expect(c('altre')).toMatchObject({ consumo: -0.05, vatExempt: true });
+  });
+});
+
 describe('bolletta gas E.ON', () => {
   it('periodo di fatturazione, Smc e totale', () => {
     const res = parseGasBill(`La tua bolletta
